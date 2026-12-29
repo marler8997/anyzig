@@ -12,7 +12,7 @@ index 8993f04..af630dd 100644
          pub const Error = error{
              SystemResources,
 diff --git a/Io/Threaded.zig b/Io/Threaded.zig
-index 5df6c2f..6b394f8 100644
+index 5df6c2f..9f71df6 100644
 --- a/Io/Threaded.zig
 +++ b/Io/Threaded.zig
 @@ -2626,7 +2626,7 @@ fn operate(userdata: ?*anyopaque, operation: Io.Operation) Io.Cancelable!Io.Oper
@@ -33,7 +33,17 @@ index 5df6c2f..6b394f8 100644
                          error.Canceled => |e| return e,
                          else => |e| e,
                      },
-@@ -12988,13 +12988,52 @@ fn deferAcceptAfd(t: *Threaded, listen_handle: net.Socket.Handle, info: windows.
+@@ -12557,6 +12557,9 @@ fn netConnectIpWindows(
+         .CANCELLED => unreachable,
+         .INSUFFICIENT_RESOURCES => return error.SystemResources,
+         .CONNECTION_REFUSED => return error.ConnectionRefused,
++        .IO_TIMEOUT => return error.Timeout,
++        .HOST_UNREACHABLE => return error.HostUnreachable,
++        .NETWORK_UNREACHABLE => return error.NetworkUnreachable,
+         else => |status| return windows.unexpectedStatus(status),
+     }
+     return .{ .handle = socket_handle, .address = bound_address };
+@@ -12988,13 +12991,52 @@ fn deferAcceptAfd(t: *Threaded, listen_handle: net.Socket.Handle, info: windows.
      }
  }
  
@@ -88,7 +98,7 @@ index 5df6c2f..6b394f8 100644
  fn netReadPosix(fd: net.Socket.Handle, data: [][]u8, control: []u8) net.Stream.Reader.Error!net.Stream.ReadResult {
      var iovecs_buffer: [max_iovecs_len]posix.iovec = undefined;
      var i: usize = 0;
-@@ -13092,7 +13131,7 @@ fn netReadPosix(fd: net.Socket.Handle, data: [][]u8, control: []u8) net.Stream.R
+@@ -13092,7 +13134,7 @@ fn netReadPosix(fd: net.Socket.Handle, data: [][]u8, control: []u8) net.Stream.R
      }
  }
  
@@ -97,7 +107,7 @@ index 5df6c2f..6b394f8 100644
      var iovecs: [max_iovecs_len]windows.AFD.WSABUF(.@"var") = undefined;
      var len: u32 = 0;
      for (data) |buf| {
-@@ -13100,15 +13139,16 @@ fn netReadWindows(socket_handle: net.Socket.Handle, data: [][]u8) net.Stream.Rea
+@@ -13100,15 +13142,16 @@ fn netReadWindows(socket_handle: net.Socket.Handle, data: [][]u8) net.Stream.Rea
          addAfdBuf(.@"var", &iovecs, &len, buf);
      }
  
@@ -121,7 +131,7 @@ index 5df6c2f..6b394f8 100644
      });
      switch (iosb.u.Status) {
          .SUCCESS => return iosb.Information,
-@@ -13120,6 +13160,55 @@ fn netReadWindows(socket_handle: net.Socket.Handle, data: [][]u8) net.Stream.Rea
+@@ -13120,6 +13163,55 @@ fn netReadWindows(socket_handle: net.Socket.Handle, data: [][]u8) net.Stream.Rea
      }
  }
  
@@ -177,6 +187,15 @@ index 5df6c2f..6b394f8 100644
  fn netSendPosix(
      t: *Threaded,
      socket_handle: net.Socket.Handle,
+@@ -14155,7 +14247,7 @@ fn netLookupFallible(
+             .DNS_ERROR_INVALID_NAME_CHAR,
+             .DNS_ERROR_RECORD_DOES_NOT_EXIST,
+             => return error.UnknownHostName,
+-            .TIMEOUT => return error.NameServerFailure,
++            .TIMEOUT, .DNS_ERROR_RCODE_SERVER_FAILURE => return error.NameServerFailure,
+             else => |err| return windows.unexpectedError(err),
+         }
+     }
 diff --git a/Io/net.zig b/Io/net.zig
 index d063ad3..8fab20b 100644
 --- a/Io/net.zig

@@ -957,6 +957,30 @@ fn addTests(
         t.run.addCheck(.{ .expect_stderr_match = "fake mirror served 2 requests" });
         t.run.expectExitCode(1);
     }
+    // anyzig relies on the OS to time out a connect, which is ~20 seconds on Windows but
+    // over a minute on the others
+    if (b.graph.host.result.os.tag == .windows) {
+        const connect_timeout = test_factory.add(.{
+            .name = "test-mirror-connect-timeout",
+            .input_dir = .no_input,
+            .options = .{ .appdata = .{ .mirror = .@"connect-timeout" } },
+            .args = &.{ missing_dev_version, "version" },
+        });
+        connect_timeout.run.addCheck(.{ .expect_stderr_match = "failed with Timeout" });
+        const network_unreachable = test_factory.add(.{
+            .name = "test-mirror-network-unreachable",
+            .input_dir = .no_input,
+            .options = .{ .appdata = .{ .mirror = .@"network-unreachable" } },
+            .args = &.{ missing_dev_version, "version" },
+        });
+        network_unreachable.run.addCheck(.{ .expect_stderr_match = "failed with NetworkUnreachable" });
+        for ([_]*std.Build.Step.Run{ connect_timeout.run, network_unreachable.run }) |run| {
+            run.addCheck(.{ .expect_stderr_match = "/a/zig-" });
+            run.addCheck(.{ .expect_stderr_match = "trying ziglang.org instead of the other mirrors" });
+            run.addCheck(.{ .expect_stderr_match = "fake mirror served 1 requests" });
+            run.expectExitCode(1);
+        }
+    }
     // the fake mirror only has the signature for this platform's archive
     if (b.graph.host.result.os.tag == .linux and b.graph.host.result.cpu.arch == .x86_64) {
         // the archive must match the signature
@@ -1170,7 +1194,7 @@ const TestFactory = struct {
                 corrupt_entry: ?struct { name: []const u8, content: enum { empty } } = null,
                 /// set ANYZIG_MIRRORS to two mirrors served by a fake mirror (see MirrorMode in
                 /// wrap.zig) and make ziglang.org unreachable
-                mirror: ?enum { @"not-found", @"wrong-file", @"bad-content", stall } = null,
+                mirror: ?enum { @"not-found", @"wrong-file", @"bad-content", stall, @"connect-timeout", @"network-unreachable" } = null,
                 /// save these as the community mirror list from a previous download
                 saved_mirrors: []const []const u8 = &.{},
                 /// save this as the official download index from a previous download

@@ -368,6 +368,20 @@ const MirrorMode = enum {
     @"bad-content",
     /// mirror a never responds, mirror b responds 404
     stall,
+    /// connecting to mirror a times out, mirror b responds 404
+    @"connect-timeout",
+    /// connecting to mirror a fails with NETWORK_UNREACHABLE on Windows, mirror b responds 404
+    @"network-unreachable",
+
+    fn hostA(mode: MirrorMode) []const u8 {
+        return switch (mode) {
+            .@"not-found", .@"wrong-file", .@"bad-content", .stall => "127.0.0.1",
+            // reserved for documentation (RFC 5737), nothing responds
+            .@"connect-timeout" => "192.0.2.1",
+            // reserved (RFC 1112), never routed
+            .@"network-unreachable" => "240.0.0.1",
+        };
+    }
 };
 
 // https://ziglang.org/download/0.14.1/zig-x86_64-linux-0.14.1.tar.xz.minisig
@@ -387,7 +401,7 @@ fn runWithMirror(io: std.Io, arena: std.mem.Allocator, argv: []const []const u8,
     var request_count: std.atomic.Value(u32) = .init(0);
     (try std.Thread.spawn(.{}, serveMirror, .{ io, &server, mode, &request_count })).detach();
 
-    try env.put("ANYZIG_MIRRORS", try std.fmt.allocPrint(arena, "http://127.0.0.1:{0}/a http://127.0.0.1:{0}/b", .{port}));
+    try env.put("ANYZIG_MIRRORS", try std.fmt.allocPrint(arena, "http://{s}:{1}/a http://127.0.0.1:{1}/b", .{ mode.hostA(), port }));
     // the fake mirror is http, only ziglang.org (https) goes to the dead proxy
     for ([_][]const u8{ "http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY" }) |name| _ = env.swapRemove(name);
     for ([_][]const u8{ "https_proxy", "HTTPS_PROXY" }) |name| try env.put(name, "http://127.0.0.1:1");
@@ -438,7 +452,7 @@ fn serveRequest(io: std.Io, stream: std.Io.net.Stream, mode: MirrorMode, request
     const is_signature = std.mem.endsWith(u8, path, ".minisig");
     if (mode == .stall and std.mem.startsWith(u8, path, "/a/")) return .stalled;
     const content: ?[]const u8 = switch (mode) {
-        .@"not-found", .stall => null,
+        .@"not-found", .stall, .@"connect-timeout", .@"network-unreachable" => null,
         .@"wrong-file" => if (is_signature) zig_0_14_1_x86_64_linux_signature else null,
         .@"bad-content" => if (is_signature) zig_0_14_1_x86_64_linux_signature else "not the signed archive",
     };
